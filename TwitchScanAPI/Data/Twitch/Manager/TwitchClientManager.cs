@@ -23,6 +23,7 @@ namespace TwitchScanAPI.Data.Twitch.Manager
         private static readonly TwitchAPI Api = new();
         private readonly TimeSpan _cacheDuration = TimeSpan.FromSeconds(10);
         private readonly string _channelName;
+        private string _channelId;
         private readonly IConfiguration _configuration;
         private long? ViewerCount { get; set; }
         private long? LastViewerCount { get; set; }
@@ -51,6 +52,7 @@ namespace TwitchScanAPI.Data.Twitch.Manager
         // BetterTTV & 7TV
         private System.Timers.Timer? _reconnectTimer;
         private System.Timers.Timer? _fetchTimeoutTimer;
+        private System.Timers.Timer? _followerUpdateTimer;
         private readonly TimeSpan _retryInterval = TimeSpan.FromSeconds(30);
         private readonly TimeSpan _fetchTimeout = TimeSpan.FromSeconds(15);
         private ChannelInformation _cachedChannelInformation = new(false, null);
@@ -108,6 +110,7 @@ namespace TwitchScanAPI.Data.Twitch.Manager
 
                 // Set the cached channel information
                 manager._cachedChannelInformation.Id = broadcasterId;
+                manager._channelId = broadcasterId;
 
                 if (!manager.IsOnline) return manager;
 
@@ -132,6 +135,13 @@ namespace TwitchScanAPI.Data.Twitch.Manager
             Console.WriteLine($"{_channelName} is now online.");
             OnConnectionChanged?.Invoke(this, _cachedChannelInformation);
             _ = StartClientAsync();
+            //do this at last
+            Task.Run(async () =>
+            {
+                await Task.Delay(2000);
+                GetFollowersFromStream(true);
+                StartFollowerUpdateTimer();
+            });
         }
 
         private void OnStreamDown()
@@ -144,6 +154,11 @@ namespace TwitchScanAPI.Data.Twitch.Manager
             if (!wasOnline) return;
             Console.WriteLine($"{_channelName} is now offline.");
             
+            
+            //fetch follows last time
+            //stop follow timer
+            GetFollowersFromStream(true);
+            StopFollowerUpdateTimer();
             // Don't dispose the client immediately - just mark as offline
             // The IRC connection should stay alive for potential reconnection
             // Only dispose if the client manager itself is being shut down
@@ -209,6 +224,7 @@ namespace TwitchScanAPI.Data.Twitch.Manager
         public event EventHandler<OnUserTimedoutArgs>? OnUserTimedOut;
         public event EventHandler<OnChannelStateChangedArgs>? OnChannelStateChanged;
         public event EventHandler<ChannelInformation>? OnConnectionChanged;
+        public event EventHandler<ChannelFollowers> OnFollowerCountUpdate;
         public event EventHandler? OnDisconnected;
 
         private void ConfigureTwitchApi()
@@ -516,6 +532,28 @@ namespace TwitchScanAPI.Data.Twitch.Manager
                     _fetchTimeoutTimer?.Stop();
                 }
             }
+        }
+        private void StartFollowerUpdateTimer()
+        {
+            _followerUpdateTimer = new System.Timers.Timer(TimeSpan.FromMinutes(15).TotalMilliseconds); // Set interval to 5 minutes
+            _followerUpdateTimer.Elapsed += (_, _) => GetFollowersFromStream(false);
+            _followerUpdateTimer.AutoReset = true;
+            _followerUpdateTimer.Start();
+        }
+
+        private void StopFollowerUpdateTimer()
+        {
+            _followerUpdateTimer?.Stop();
+            _followerUpdateTimer?.Dispose();
+            _followerUpdateTimer = null;
+        }
+        private void GetFollowersFromStream(bool force)
+        {
+            var result = Api.Helix.Channels.GetChannelFollowersAsync(broadcasterId: _channelId, accessToken: _configuration[Variables.TwitchOauthKey]);
+            var resultTotal = result.Result.Total;
+            OnFollowerCountUpdate.Invoke(this,new ChannelFollowers(_channelName, resultTotal, force));
+            Console.WriteLine($"{resultTotal} channels followers from {_channelName}");
+            
         }
     }
 }
