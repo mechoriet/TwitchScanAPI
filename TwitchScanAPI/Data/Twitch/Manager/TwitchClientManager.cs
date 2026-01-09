@@ -276,15 +276,37 @@ namespace TwitchScanAPI.Data.Twitch.Manager
             _isReconnecting = true;
             _reconnectTimer?.Start();
         }
+        private static readonly Random Random = new Random();
 
+        /// <summary>
+        /// Generates a random justinfan username (e.g., justinfan12345)
+        /// </summary>
+        /// <returns>A string like "justinfan74829"</returns>
+        public static string GenerateJustinfanName()
+        {
+            // Randomly choose between 4 and 8 digits
+            int minDigits = 4;
+            int maxDigits = 8;
+            int numDigits = Random.Next(minDigits, maxDigits + 1);
+
+            // Calculate the range for a number with exactly numDigits digits
+            // e.g., for 5 digits: 10000 to 99999
+            int min = (int)Math.Pow(10, numDigits - 1);
+            int max = (int)Math.Pow(10, numDigits) - 1;
+
+            int randomNumber = Random.Next(min, max + 1);
+
+            return "justinfan" + randomNumber;
+        }
         private Task StartClientAsync()
         {
             if (_client?.IsConnected == true) return Task.CompletedTask;
 
-            var credentials = new ConnectionCredentials(
+            /*var credentials = new ConnectionCredentials(
                 _configuration.GetValue<string>(Variables.TwitchChatName),
                 _configuration.GetValue<string>(Variables.TwitchOauthKey));
-
+*/
+            var credentials = new ConnectionCredentials(GenerateJustinfanName(),"");
             try
             {
                 _reconnectTimer = new System.Timers.Timer(_retryInterval.TotalMilliseconds) { AutoReset = false };
