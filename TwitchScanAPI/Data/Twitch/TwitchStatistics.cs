@@ -209,6 +209,7 @@ namespace TwitchScanAPI.Data.Twitch
                         // If the channel just went offline, save a snapshot
                         case false when wasOnline:
                             await HandleChannelOfflineAsync();
+                            _statisticsManager.Reset();
                             break;
                         // If the channel just came online, log it
                         case true when !wasOnline:
