@@ -235,16 +235,15 @@ namespace TwitchScanAPI.Data.Twitch.Manager
 
         private async Task AttemptConnectionAsync()
         {
-            // Always try to reconnect if the IRC client is not connected,
-            // regardless of what the API says about stream status
-            if (_client is not { IsConnected: true })
+            switch (IsOnline)
             {
-                await StartClientAsync();
-            }
-            else if (!IsOnline && _client?.IsConnected != true)
-            {
-                // If we're offline and not connected, schedule a retry
-                ScheduleReconnect();
+                // If the channel is online, but we're not connected, start the client
+                case true when _client is not { IsConnected: true }:
+                    await StartClientAsync();
+                    break;
+                case false when _client?.IsConnected != true:
+                    ScheduleReconnect();
+                    break;
             }
         }
 
@@ -327,13 +326,14 @@ namespace TwitchScanAPI.Data.Twitch.Manager
                 _client.Connect();
                 Console.WriteLine($"Twitch client connected successfully to {_channelName}");
 
-                // Don't set online status here - let the connection events handle it
-                // IsOnline should be managed by API status, not IRC connection status
+                // If we successfully connected, update online status
+                IsOnline = true;
+                OnConnectionChanged?.Invoke(this, _cachedChannelInformation);
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"Error starting Twitch client for {_channelName}: {ex.Message}");
-                // Don't dispose everything - just schedule a reconnect attempt
+                Dispose();
                 ScheduleReconnect();
             }
 
@@ -443,14 +443,10 @@ namespace TwitchScanAPI.Data.Twitch.Manager
 
         private void OnTwitchDisconnectedHandler(object? sender, EventArgs e)
         {
-            Console.WriteLine($"Twitch client disconnected for {_channelName}.");
-            
-            // Always attempt to reconnect when IRC connection is lost
-            // regardless of what the API says about stream status
-            if (_client != null && !_client.IsConnected)
+            if (IsOnline)
             {
-                Console.WriteLine($"Scheduling reconnection attempt for {_channelName}...");
-                ScheduleReconnect();
+                // Channel disconnected unexpectedly
+                Console.WriteLine($"Twitch client disconnected for {_channelName}. Attempting to reconnect...");
             }
         }
 

@@ -148,9 +148,7 @@ namespace TwitchScanAPI.Data.Twitch
         {
             try
             {
-                // Only handle offline status if we were actually online and this is a true disconnection
-                // Don't save snapshots just because IRC disconnected - wait for API confirmation
-                Console.WriteLine($"IRC client disconnected for '{ChannelName}'. Waiting for reconnection or API confirmation.");
+                await HandleChannelOfflineAsync();
             }
             catch (Exception err)
             {
