@@ -12,6 +12,7 @@ using TwitchLib.Client.Models;
 using TwitchLib.Communication.Clients;
 using TwitchLib.Communication.Models;
 using TwitchScanAPI.Global;
+using TwitchScanAPI.HostedServices;
 using TwitchScanAPI.Models.Twitch.Channel;
 using TwitchScanAPI.Models.Twitch.Emotes;
 using TwitchScanAPI.Services;
@@ -21,7 +22,7 @@ namespace TwitchScanAPI.Data.Twitch.Manager
     public class TwitchClientManager : IDisposable
     {
         private static readonly TwitchAPI Api = new();
-        private readonly TimeSpan _cacheDuration = TimeSpan.FromSeconds(10);
+        private readonly TimeSpan _cacheDuration = TimeSpan.FromSeconds(15);
         private readonly string _channelName;
         private string _channelId;
         private readonly IConfiguration _configuration;
@@ -64,11 +65,14 @@ namespace TwitchScanAPI.Data.Twitch.Manager
 
         private DateTime _lastFetchTime;
         public List<MergedEmote>? ExternalChannelEmotes;
+        private readonly TwitchStreamBatcherv2 _batcher;
 
         // Constructor
-        private TwitchClientManager(string channelName, IConfiguration configuration)
+        private TwitchClientManager(string channelName, IConfiguration configuration,TwitchStreamBatcherv2 batcherv2)
         {
             _channelName = channelName;
+            _batcher = batcherv2;
+            _batcher.RegisterChannel(channelName);
             _configuration = configuration;
             ConfigureTwitchApi();
         }
@@ -76,9 +80,10 @@ namespace TwitchScanAPI.Data.Twitch.Manager
         // Factory method
         public static async Task<TwitchClientManager?> CreateAsync(
             string channelName,
-            IConfiguration configuration)
+            IConfiguration configuration,
+            TwitchStreamBatcherv2 batcherv2)
         {
-            var manager = new TwitchClientManager(channelName, configuration);
+            var manager = new TwitchClientManager(channelName, configuration, batcherv2);
 
             try
             {
@@ -479,13 +484,11 @@ namespace TwitchScanAPI.Data.Twitch.Manager
             }
 
             _lastFetchTime = DateTime.UtcNow;
-
             try
             {
-                var streams = await Api.Helix.Streams.GetStreamsAsync(
-                    userLogins: [_channelName]);
+                var (streams, isfresh) = await _batcher.GetStreamInfoAsync(_channelName);
 
-                var isOnline = streams?.Streams.Length != 0;
+                var isOnline = streams != null;
 
                 if (IsOnline != isOnline)
                 {
@@ -502,20 +505,19 @@ namespace TwitchScanAPI.Data.Twitch.Manager
                     }
                 }
 
-                if (IsOnline && streams?.Streams.Length != 0)
+                if (IsOnline && streams != null)
                 {
-                    var stream = streams!.Streams[0];
                     _cachedChannelInformation = new ChannelInformation(
                         ViewerCount != null && ViewerCount != LastViewerCount
                             ? ViewerCount.Value
-                            : streams.Streams[0].ViewerCount,
-                        stream.Title,
-                        stream.GameName,
-                        stream.StartedAt,
-                        stream.ThumbnailUrl,
-                        stream.Type,
+                            : streams.ViewerCount,
+                        streams.Title,
+                        streams.GameName,
+                        streams.StartedAt,
+                        streams.ThumbnailUrl,
+                        streams.Type,
                         true,
-                        stream.UserId);
+                        streams.UserId);
                 }
                 else
                 {
