@@ -48,8 +48,6 @@ namespace TwitchScanAPI.Data.Twitch.Manager
             ThrottlingPeriod = TimeSpan.FromSeconds(30)
         };
 
-        private WebSocketClient? _customClient;
-
         // BetterTTV & 7TV
         private System.Timers.Timer? _reconnectTimer;
         private System.Timers.Timer? _fetchTimeoutTimer;
@@ -167,6 +165,8 @@ namespace TwitchScanAPI.Data.Twitch.Manager
             // Don't dispose the client immediately - just mark as offline
             // The IRC connection should stay alive for potential reconnection
             // Only dispose if the client manager itself is being shut down
+            _client.Disconnect();
+            _client = null;
             OnDisconnected?.Invoke(this, EventArgs.Empty);
             OnConnectionChanged?.Invoke(this, _cachedChannelInformation);
         }
@@ -193,7 +193,6 @@ namespace TwitchScanAPI.Data.Twitch.Manager
                 _reconnectTimer?.Dispose();
                 _fetchTimeoutTimer?.Stop();
                 _fetchTimeoutTimer?.Dispose();
-                _customClient?.Dispose();
                 _fetchCancellationTokenSource?.Cancel();
                 _fetchCancellationTokenSource?.Dispose();
 
@@ -210,7 +209,6 @@ namespace TwitchScanAPI.Data.Twitch.Manager
 
             _reconnectTimer = null;
             _fetchTimeoutTimer = null;
-            _customClient = null;
             _fetchCancellationTokenSource = null;
             _client = null;
         }
@@ -317,13 +315,11 @@ namespace TwitchScanAPI.Data.Twitch.Manager
 
                 _fetchTimeoutTimer = new System.Timers.Timer(_fetchTimeout.TotalMilliseconds) { AutoReset = false };
                 _fetchTimeoutTimer.Elapsed += (_, _) => HandleFetchTimeout();
-                
-                _customClient ??= new WebSocketClient(ClientOptions);
 
                 if (_client != null)
                     UnsubscribeFromClientEvents(_client);
 
-                _client = new TwitchClient(_customClient) { AutoReListenOnException = true };
+                _client = new TwitchClient() { AutoReListenOnException = true };
                 _client.Initialize(credentials, _channelName);
 
                 SubscribeToClientEvents(_client);
