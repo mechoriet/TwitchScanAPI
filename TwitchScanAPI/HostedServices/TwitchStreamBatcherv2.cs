@@ -20,9 +20,81 @@ public class TwitchStreamBatcherv2(IConfiguration config)
             Secret = config.GetValue<string>(Variables.TwitchClientSecret)
         }
     };
-    private readonly TimeSpan _cacheDuration = TimeSpan.FromSeconds(30);           // e.g. TimeSpan.FromSeconds(45)
+    private readonly TimeSpan _cacheDuration = TimeSpan.FromSeconds(15);           // e.g. TimeSpan.FromSeconds(45)
     private readonly SemaphoreSlim _semaphore = new(1, 1);
+    
+    
+    private readonly object _statsLock = new();
+    private readonly Queue<(DateTime Time, int Channels)> _recentCalls = new(); // time + how many channels in that batch
+    private const int AssumedLimitPerMinute = 800; // adjust based on your token type & actual experience
+    private const int WindowSeconds = 60;
 
+    // Call this right after a successful API call in RefreshStaleChannelsAsync
+    // (inside the try block, after await _api.Helix.Streams.GetStreamsAsync(...))
+    private void RecordApiCall(int channelsFetched)
+    {
+        var now = DateTime.UtcNow;
+
+        lock (_statsLock)
+        {
+            _recentCalls.Enqueue((now, channelsFetched));
+
+            // Clean old entries
+            while (_recentCalls.Count > 0 && (now - _recentCalls.Peek().Time).TotalSeconds > WindowSeconds)
+            {
+                _recentCalls.Dequeue();
+            }
+        }
+    }
+
+    // Public properties / methods to read stats
+    public int CallsInLastMinute
+    {
+        get
+        {
+            lock (_statsLock)
+            {
+                var now = DateTime.UtcNow;
+                return _recentCalls.Count(e => (now - e.Time).TotalSeconds <= WindowSeconds);
+            }
+        }
+    }
+
+    public int ChannelsCheckedInLastMinute
+    {
+        get
+        {
+            lock (_statsLock)
+            {
+                var now = DateTime.UtcNow;
+                return _recentCalls
+                    .Where(e => (now - e.Time).TotalSeconds <= WindowSeconds)
+                    .Sum(e => e.Channels);
+            }
+        }
+    }
+
+    public double PressurePercent => 
+        Math.Min(100.0, (CallsInLastMinute * 100.0) / AssumedLimitPerMinute);
+
+    // Optional: more detailed recent history
+    public string GetRecentStatsSummary()
+    {
+        lock (_statsLock)
+        {
+            var now = DateTime.UtcNow;
+            var recent = _recentCalls
+                .Where(e => (now - e.Time).TotalSeconds <= WindowSeconds)
+                .ToList();
+
+            if (recent.Count == 0) return "No API calls in last minute";
+
+            return $"Last {WindowSeconds}s: {recent.Count} calls | " +
+                   $"{recent.Sum(e => e.Channels)} channels checked | " +
+                   $"Pressure: {PressurePercent:F1}% (based on ~{AssumedLimitPerMinute}/min limit)";
+        }
+    }
+    
     // In-memory cache: login → (stream info or null if offline, last fetch time)
     private readonly Dictionary<string, (Stream? Stream, DateTime FetchedAt)> _cache
         = new(StringComparer.OrdinalIgnoreCase);
@@ -87,6 +159,7 @@ public class TwitchStreamBatcherv2(IConfiguration config)
                     response = await _api.Helix.Streams.GetStreamsAsync(
                         userLogins: batch,
                         first: 100);
+                    RecordApiCall(batch.Count);   // ← add this line
                 }
                 catch (Exception ex)
                 {
@@ -111,6 +184,7 @@ public class TwitchStreamBatcherv2(IConfiguration config)
         finally
         {
             _semaphore.Release();
+            Console.WriteLine($"Batch service stats: {GetRecentStatsSummary()}");
         }
     }
 
