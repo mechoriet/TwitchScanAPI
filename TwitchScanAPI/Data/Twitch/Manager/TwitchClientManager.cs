@@ -304,7 +304,6 @@ namespace TwitchScanAPI.Data.Twitch.Manager
         }
         private Task StartClientAsync()
         {
-            if (_client?.IsConnected == true) return Task.CompletedTask;
 
             /*var credentials = new ConnectionCredentials(
                 _configuration.GetValue<string>(Variables.TwitchChatName),
