@@ -353,3 +353,6 @@ healthchecksdb
 /SyncStreamAPI/yt-dlp.exe
 /SyncStreamAPI/Temp
 /SyncStreamAPI/PrivilegeMethodDescriptions.xml
+
+
+rs-clone/

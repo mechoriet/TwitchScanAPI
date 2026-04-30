@@ -142,7 +142,7 @@ namespace TwitchScanAPI.Data.Twitch.Manager
             Task.Run(async () =>
             {
                 await Task.Delay(2000);
-                GetFollowersFromStream(true);
+                await GetFollowersFromStream(true);
                 StartFollowerUpdateTimer();
             });
         }
@@ -160,7 +160,7 @@ namespace TwitchScanAPI.Data.Twitch.Manager
             
             //fetch follows last time
             //stop follow timer
-            GetFollowersFromStream(true);
+            Task.Run(async () => { await GetFollowersFromStream(true); });
             StopFollowerUpdateTimer();
             // Don't dispose the client immediately - just mark as offline
             // The IRC connection should stay alive for potential reconnection
@@ -551,7 +551,7 @@ namespace TwitchScanAPI.Data.Twitch.Manager
         private void StartFollowerUpdateTimer()
         {
             _followerUpdateTimer = new System.Timers.Timer(TimeSpan.FromMinutes(15).TotalMilliseconds); // Set interval to 5 minutes
-            _followerUpdateTimer.Elapsed += (_, _) => GetFollowersFromStream(false);
+            _followerUpdateTimer.Elapsed += async (_, _) => await GetFollowersFromStream(false);
             _followerUpdateTimer.AutoReset = true;
             _followerUpdateTimer.Start();
         }
@@ -562,10 +562,10 @@ namespace TwitchScanAPI.Data.Twitch.Manager
             _followerUpdateTimer?.Dispose();
             _followerUpdateTimer = null;
         }
-        private void GetFollowersFromStream(bool force)
+        private async Task GetFollowersFromStream(bool force)
         {
-            var result = Api.Helix.Channels.GetChannelFollowersAsync(broadcasterId: _channelId, accessToken: _configuration[Variables.TwitchOauthKey]);
-            var resultTotal = result.Result.Total;
+            var result = await Api.Helix.Channels.GetChannelFollowersAsync(broadcasterId: _channelId, accessToken: _configuration[Variables.TwitchOauthKey]);
+            var resultTotal = result.Total;
             OnFollowerCountUpdate.Invoke(this,new ChannelFollowers(_channelName, resultTotal, force));
             Console.WriteLine($"{resultTotal} channels followers from {_channelName}");
             
